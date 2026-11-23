@@ -13,7 +13,7 @@
 
 importScripts('app/audio/local-soundfonts.js'); // définit LOCAL_SOUNDFONT_FILES
 
-const SHELL_CACHE = 'carnet-shell-v15';
+const SHELL_CACHE = 'carnet-shell-v16';
 const SOUNDS_CACHE = 'carnet-sounds-v1';
 const SHELL_TIMEOUT_MS = 3000;
 
@@ -49,6 +49,7 @@ const SHELL_FILES = [
     'app/ui/annot-bar.js',
     'app/carnet/carnet-history.js',
     'app/carnet/carnet-sync.js',
+    'app/carnet/carnet-ink.js',
     'app/carnet/carnet-engine.js'
 ];
 

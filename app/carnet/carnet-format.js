@@ -13,7 +13,7 @@ const GF_STAFF = (typeof parseStaff !== 'undefined')
 // Blocs d'accords jouables (ui/chord-notes.js) : même principe, le texte « data-chords » est relu et réécrit sous sa forme canonique.
 const GF_CHORDS = (typeof chordsCanon !== 'undefined') ? { chordsCanon } : require('../ui/chord-notes.js');
 // Cadres de dessin libre (ui/draw-notes.js) : « data-draw » est relu (traits compris) et réécrit sous sa forme canonique.
-const GF_DRAW = (typeof drawCanon !== 'undefined') ? { drawCanon } : require('../ui/draw-notes.js');
+const GF_DRAW = (typeof drawCanon !== 'undefined') ? { drawCanon, inkCanon } : require('../ui/draw-notes.js');
 
 // Limites d'une page : 40000 signes de texte, 50 portées, 50 blocs d'accords, 50 cadres de texte et 50 cadres de dessin (le texte d'un cadre compte dans la limite
 // de la page ; pas de cadre dans un cadre, ni de portée). Un carnet compte jusqu'à 40 pages.
@@ -278,10 +278,17 @@ function carnetPageName(raw, index) {
     return carnetCleanText(raw, CARNET_PAGE_NAME_MAX) || `Page ${index + 1}`;
 }
 
+// Une page : son nom, ses blocs (html) et, si elle en a, son dessin libre posé sur toute la page (`ink`, voir inkParse dans ui/draw-notes.js).
 function sanitizeCarnetPage(raw, index) {
     const p = raw && typeof raw === 'object' ? raw : {};
-    return { name: carnetPageName(p.name, index), html: sanitizeNoteHtml(typeof p.html === 'string' ? p.html : '', PAGE_NOTE_MAX) };
+    const out = { name: carnetPageName(p.name, index), html: sanitizeNoteHtml(typeof p.html === 'string' ? p.html : '', PAGE_NOTE_MAX) };
+    const ink = typeof p.ink === 'string' ? GF_DRAW.inkCanon(p.ink) : '';
+    if (ink) out.ink = ink;
+    return out;
 }
+
+// Une page vide : ni bloc, ni dessin libre.
+function carnetPageIsEmpty(p) { return !p || (!p.html && !p.ink); }
 
 function newCarnet() {
     return { title: '', pages: [{ name: 'Page 1', html: '' }], current: 0, settings: defaultCarnetSettings() };
@@ -310,7 +317,7 @@ function carnetToFile(carnet) {
         version: CARNET_VERSION,
         title: carnet.title || '',
         settings: Object.assign({}, carnet.settings),
-        pages: carnet.pages.map(p => ({ name: p.name, html: p.html }))
+        pages: carnet.pages.map(p => (p.ink ? { name: p.name, html: p.html, ink: p.ink } : { name: p.name, html: p.html }))
     };
 }
 
@@ -321,7 +328,7 @@ function carnetSignature(carnet) {
 
 // Un carnet vide : une seule page, sans bloc, sans titre.
 function carnetIsEmpty(carnet) {
-    return !carnet.title && carnet.pages.length <= 1 && carnet.pages.every(p => !p.html);
+    return !carnet.title && carnet.pages.length <= 1 && carnet.pages.every(carnetPageIsEmpty);
 }
 
 // Nom pour une nouvelle page : « Page N » avec le plus petit N libre.
@@ -365,6 +372,6 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = { PAGE_NOTE_MAX, NOTE_MAX_STAVES, NOTE_MAX_FRAMES, NOTE_MAX_CHORDS, NOTE_MAX_DRAWS, NOTE_FONTS, sanitizeNoteHtml,
         CARNET_FORMAT, CARNET_VERSION, CARNET_MAX_PAGES, CARNET_TITLE_MAX, CARNET_PAGE_NAME_MAX, CARNET_BPM_MIN, CARNET_BPM_MAX, CARNET_BPM_DEFAULT,
         CARNET_SWING_MIN, CARNET_SWING_MAX, CARNET_INSTRUMENTS, CARNET_PAPERS, CARNET_ORIENTS, CARNET_TRANSPOSE,
-        carnetCleanText, defaultCarnetSettings, sanitizeCarnetSettings, sanitizeCarnetPage, newCarnet, sanitizeCarnet, carnetToFile,
+        carnetCleanText, defaultCarnetSettings, sanitizeCarnetSettings, sanitizeCarnetPage, carnetPageIsEmpty, newCarnet, sanitizeCarnet, carnetToFile,
         carnetSignature, carnetIsEmpty, nextPageName, carnetFileName, carnetFromChordScales };
 }

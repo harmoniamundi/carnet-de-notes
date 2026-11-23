@@ -107,3 +107,15 @@ describe('outil Remplir', () => {
     });
 });
 
+
+describe('fenêtre d\'outils du dessin libre (page entière)', () => {
+    test('titre « Dessin libre », sans fond ni « Le dessin suit le cadre »', () => {
+        const h = html({}, { ink: true });
+        assert.match(h, /<span class="jm-title">Dessin libre<\/span>/);
+        assert.doesNotMatch(h, /data-dr="bg"/);
+        assert.doesNotMatch(h, /data-dr="fit"/);
+        assert.match(h, /data-dr="tool" data-v="fill"/);
+        assert.match(h, /Quitter le dessin libre/);
+        assert.match(html({}, { ink: true, collapsed: true }), /Dessin libre/);
+    });
+});

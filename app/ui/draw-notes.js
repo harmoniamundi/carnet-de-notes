@@ -8,6 +8,7 @@
 //     trous, remplissage pair-impair), chacun écrit comme les points d'un trait (x,y puis écarts) ; les remplissages sont écrits avant les traits et se dessinent
 //     SOUS tous les traits (comme un coloriage : le trait reste net par-dessus) ;
 //   data-at = place sur le canevas, data-border="0" = cadre caché : comme une portée (ui/staff-notes.js).
+// Le dessin libre d'une page entière (« encre », carnet/carnet-ink.js) utilise les mêmes traits et remplissages, sans en-tête : voir inkParse / inkFormat.
 // Fonctions pures. Chargé par index.html via <script src="app/ui/draw-notes.js"> (après ui/chord-notes.js) et testé par ui/draw-notes.test.js.
 
 const DR_N = (typeof formatBlockAt !== 'undefined')
@@ -16,7 +17,7 @@ const DR_N = (typeof formatBlockAt !== 'undefined')
 const DR_C = (typeof chordsSplitClips !== 'undefined') ? { chordsSplitClips } : require('./chord-notes.js');
 
 const DR_W_MIN = 60, DR_W_MAX = 1600, DR_W_DEFAULT = 320;
-const DR_H_MIN = 60, DR_H_MAX = 1200, DR_H_DEFAULT = 200;
+const DR_H_MIN = 60, DR_H_MAX = 1600, DR_H_DEFAULT = 200;
 const DR_STROKE_MIN = 1, DR_STROKE_MAX = 40;
 const DR_MAX_STROKES = 300;                // traits par cadre
 const DR_MAX_POINTS = 600;                 // points par trait (après simplification)
@@ -34,6 +35,13 @@ const DR_SMOOTH_MIN = 0, DR_SMOOTH_MAX = 10, DR_SMOOTH_DEFAULT = 3;   // lissage
 const DR_LEVEL_MID = 5;
 const drawPressureLevel = (p) => { const n = Number(p); return Number.isFinite(n) ? Math.max(1, Math.min(9, Math.round(1 + 8 * n))) : DR_LEVEL_MID; };
 const drawLevelFactor = (l) => 0.25 + 1.5 * (Math.max(1, Math.min(9, l)) - 1) / 8;   // 1 → ¼ de l'épaisseur, 5 → 1×, 9 → 1,75×
+
+// Dessin libre de la page (« encre » posée sur toute la page, hors des blocs) : mêmes traits et remplissages qu'un cadre, mais sur tout le canevas de la page
+// (coordonnées en pixels de la page à 100 %) et avec des limites plus larges. Un état d'encre porte `ink: true` (pas de taille ni de fond enregistrés).
+const DR_INK_COORD_MAX = 20000, DR_INK_MAX_STROKES = 4000, DR_INK_MAX_FILLS = 150, DR_INK_MAX_LENGTH = 400000;
+const DR_LIM_FRAME = { cmin: DR_COORD_MIN, cmax: DR_COORD_MAX, strokes: DR_MAX_STROKES, fills: DR_MAX_FILLS, len: DR_MAX_LENGTH };
+const DR_LIM_INK = { cmin: DR_COORD_MIN, cmax: DR_INK_COORD_MAX, strokes: DR_INK_MAX_STROKES, fills: DR_INK_MAX_FILLS, len: DR_INK_MAX_LENGTH };
+const drLim = (st) => (st && st.ink ? DR_LIM_INK : DR_LIM_FRAME);
 
 const drClamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const drInt = (v) => Math.round(Number(v));
@@ -58,10 +66,11 @@ function drawBgCss(bg) { return bg === 't' ? 'transparent' : (drawColor(bg) || '
 function drawDefault(w, h) { return { w: drawClampWidth(w === undefined ? DR_W_DEFAULT : w), h: drawClampHeight(h === undefined ? DR_H_DEFAULT : h), bg: '', strokes: [], fills: [] }; }
 
 // Un trait propre : couleur et épaisseur ramenées dans les limites, points entiers dans les limites, doublons consécutifs retirés ; null s'il n'a aucun point.
-function drawStroke(c, w, hl, points) {
+function drawStroke(c, w, hl, points, lim) {
+    const L = lim || DR_LIM_FRAME;
     const pts = [], lv = [];
     (points || []).forEach((q) => {
-        const x = drClamp(drInt(q[0]), DR_COORD_MIN, DR_COORD_MAX), y = drClamp(drInt(q[1]), DR_COORD_MIN, DR_COORD_MAX);
+        const x = drClamp(drInt(q[0]), L.cmin, L.cmax), y = drClamp(drInt(q[1]), L.cmin, L.cmax);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         const last = pts[pts.length - 1];
         if (!last || last[0] !== x || last[1] !== y) { pts.push([x, y]); lv.push(q.length > 2 ? drawPressureLevel((Number(q[2]) - 1) / 8) : DR_LEVEL_MID); }
@@ -80,15 +89,21 @@ function drawParse(text) {
     if (!head) return null;
     const st = drawDefault(head[1], head[2]);
     st.bg = drawBg(head[3] || '');
-    for (const part of parts.slice(1)) {
+    drParseParts(parts.slice(1), st, DR_LIM_FRAME);
+    return drawFormat(st).length > DR_MAX_LENGTH ? drawTrim(st) : st;
+}
+
+// Traits et remplissages écrits (un par « | ») ajoutés à st, dans les limites lim.
+function drParseParts(parts, st, L) {
+    for (const part of parts) {
         const fm = /^([0-9a-fA-F]{6})@(-?\d+(?:,-?\d+)*(?:;-?\d+(?:,-?\d+)*)*)$/.exec(part);   // remplissage
         if (fm) {
-            if (st.fills.length >= DR_MAX_FILLS) continue;
-            const f = drawFillFromText(fm[1], fm[2]);
+            if (st.fills.length >= L.fills) continue;
+            const f = drawFillFromText(fm[1], fm[2], L);
             if (f) st.fills.push(f);
             continue;
         }
-        if (st.strokes.length >= DR_MAX_STROKES) continue;
+        if (st.strokes.length >= L.strokes) continue;
         const m = /^([0-9a-fA-F]{6})\.(\d{1,2})(h?):(-?\d+(?:,-?\d+)*)(?:~([1-9]+))?$/.exec(part);
         if (!m) continue;
         const nums = m[4].split(',').map(Number);
@@ -99,22 +114,58 @@ function drawParse(text) {
             if (i === 0) { x = nums[0]; y = nums[1]; } else { x += nums[i]; y += nums[i + 1]; }
             pts.push(m[5] && m[5].length === nums.length / 2 ? [x, y, Number(m[5][i / 2])] : [x, y]);
         }
-        const s = drawStroke(m[1], m[2], m[3] === 'h', pts);
+        const s = drawStroke(m[1], m[2], m[3] === 'h', pts, L);
         if (s) st.strokes.push(s);
     }
-    return drawFormat(st).length > DR_MAX_LENGTH ? drawTrim(st) : st;
+    return st;
 }
+
+// ----- Encre de la page (dessin libre sur toute la page) -----
+// Texte enregistré : les remplissages puis les traits, un par « | », écrits comme dans un cadre (sans l'en-tête taille / fond). '' = pas d'encre.
+function inkEmpty() { return { ink: true, w: 0, h: 0, bg: 't', strokes: [], fills: [] }; }
+
+function inkParse(text) {
+    const st = inkEmpty();
+    if (typeof text !== 'string' || !text.trim() || text.length > DR_INK_MAX_LENGTH * 2) return st;
+    drParseParts(text.trim().split('|'), st, DR_LIM_INK);
+    return inkFormat(st).length > DR_INK_MAX_LENGTH ? drawTrim(st) : st;
+}
+
+function inkFormat(st) {
+    if (!st) return '';
+    return (st.fills || []).slice(0, DR_INK_MAX_FILLS).map(drawFillText).concat((st.strokes || []).slice(0, DR_INK_MAX_STROKES).map(drawStrokeText)).join('|');
+}
+
+// Forme canonique de l'encre d'une page ('' si rien de valide).
+function inkCanon(text) { return inkFormat(inkParse(text)); }
+
+// Rectangle occupé par l'encre (épaisseur des traits comprise), en pixels de la page : { x, y, w, h }, ou null s'il n'y a rien.
+function inkBounds(st) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (x, y, r) => { if (x - r < x0) x0 = x - r; if (y - r < y0) y0 = y - r; if (x + r > x1) x1 = x + r; if (y + r > y1) y1 = y + r; };
+    ((st && st.strokes) || []).forEach((s) => { const r = drawClampStroke(s.w) * (s.q ? 1 : 0.5); s.p.forEach(q => add(q[0], q[1], r)); });
+    ((st && st.fills) || []).forEach((f) => f.loops.forEach(l => l.forEach(q => add(q[0], q[1], 0.5))));
+    if (x0 === Infinity) return null;
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+    return { x: x0, y: y0, w: Math.max(1, Math.ceil(x1) - x0), h: Math.max(1, Math.ceil(y1) - y0) };
+}
+
+// Texte enregistré d'un cadre ou de l'encre d'une page.
+function drawText(st) { return st && st.ink ? inkFormat(st) : drawFormat(st); }
 
 // Garde les premiers traits qui tiennent dans la limite du texte enregistré.
 function drawTrim(st) {
-    const out = Object.assign({}, st, { strokes: [], fills: [] });
+    const out = Object.assign({}, st, { strokes: [], fills: [] }), max = drLim(st).len;
+    let n = drawText(out).length;
     for (const f of st.fills || []) {
-        out.fills.push(f);
-        if (drawFormat(out).length > DR_MAX_LENGTH) { out.fills.pop(); break; }
+        const add = drawFillText(f).length + 1;
+        if (n + add > max) break;
+        out.fills.push(f); n += add;
     }
     for (const s of st.strokes) {
-        out.strokes.push(s);
-        if (drawFormat(out).length > DR_MAX_LENGTH) { out.strokes.pop(); break; }
+        const add = drawStrokeText(s).length + 1;
+        if (n + add > max) break;
+        out.strokes.push(s); n += add;
     }
     return out;
 }
@@ -139,7 +190,7 @@ function drawCanon(text) {
 }
 
 // Le dessin peut-il encore s'écrire (nombre de traits, longueur du texte) ?
-function drawFits(st) { return st.strokes.length <= DR_MAX_STROKES && (st.fills || []).length <= DR_MAX_FILLS && drawFormat(st).length <= DR_MAX_LENGTH; }
+function drawFits(st) { const L = drLim(st); return st.strokes.length <= L.strokes && (st.fills || []).length <= L.fills && drawText(st).length <= L.len; }
 
 // ----- Traits : simplification et tracé -----
 
@@ -272,11 +323,11 @@ function drawSvgInner(st) {
 
 const drawCopyStroke = (s) => { const o = { c: s.c, w: s.w, h: s.h, p: s.p.map(q => q.slice()) }; if (s.q) o.q = s.q.slice(); return o; };
 const drawCopyFill = (f) => ({ c: f.c, loops: f.loops.map(l => l.map(q => q.slice())) });
-const drawClone = (st) => ({ w: st.w, h: st.h, bg: drawBg(st.bg), strokes: st.strokes.map(drawCopyStroke), fills: (st.fills || []).map(drawCopyFill) });
+const drawClone = (st) => { const o = { w: st.w, h: st.h, bg: drawBg(st.bg), strokes: st.strokes.map(drawCopyStroke), fills: (st.fills || []).map(drawCopyFill) }; if (st.ink) o.ink = true; return o; };
 
 // Ajoute un trait (points bruts de l'écran : lissés au niveau `smooth` de 0 à 10, puis simplifiés). Renvoie null si le trait est vide ou si le dessin est plein.
 function drawAddStroke(st, c, w, hl, rawPoints, smooth) {
-    const s = drawStroke(c, w, hl, drawSimplify(drawSmooth(rawPoints, smooth || 0).map(q => q.length > 2 ? [drInt(q[0]), drInt(q[1]), q[2]] : [drInt(q[0]), drInt(q[1])]), 0.8));
+    const s = drawStroke(c, w, hl, drawSimplify(drawSmooth(rawPoints, smooth || 0).map(q => q.length > 2 ? [drInt(q[0]), drInt(q[1]), q[2]] : [drInt(q[0]), drInt(q[1])]), 0.8), drLim(st));
     if (!s) return null;
     const out = drawClone(st);
     out.strokes.push(s);
@@ -302,7 +353,7 @@ function drawEraseAt(st, x, y, r) {
         const dense = s.p.length > 1 ? drawResample(withQ, 2) : s.p.map(q => q.slice());   // un point tous les 2 pixels : aucun passage sous la gomme n'est sauté
         let run = [];
         const flush = () => {
-            if (run.length) { const n = drawStroke(s.c, s.w, s.h, drawSimplify(run.map(q => q.length > 2 ? [drInt(q[0]), drInt(q[1]), q[2]] : [drInt(q[0]), drInt(q[1])]), 0.8)); if (n) strokes.push(n); }
+            if (run.length) { const n = drawStroke(s.c, s.w, s.h, drawSimplify(run.map(q => q.length > 2 ? [drInt(q[0]), drInt(q[1]), q[2]] : [drInt(q[0]), drInt(q[1])]), 0.8), drLim(st)); if (n) strokes.push(n); }
             run = [];
         };
         dense.forEach((q) => { if (Math.hypot(x - q[0], y - q[1]) <= reach) flush(); else run.push(q); });
@@ -347,13 +398,32 @@ function drawScale(st, k) {
     return out;
 }
 
+// Comme drawScale, mais avec un facteur par axe (kx en largeur, ky en hauteur) : le cadre change de proportions et le dessin est étiré avec lui.
+// Les épaisseurs suivent la moyenne géométrique des deux facteurs. Chaque facteur est borné pour que le cadre reste dans ses limites ; null si rien ne change.
+function drawScaleXY(st, kx, ky) {
+    kx = Number(kx); ky = Number(ky);
+    if (!Number.isFinite(kx) || !Number.isFinite(ky) || kx <= 0 || ky <= 0) return null;
+    kx = drClamp(kx, DR_W_MIN / st.w, DR_W_MAX / st.w);
+    ky = drClamp(ky, DR_H_MIN / st.h, DR_H_MAX / st.h);
+    const W = drawClampWidth(st.w * kx), H = drawClampHeight(st.h * ky);
+    if (W === st.w && H === st.h) return null;
+    const fx = W / st.w, fy = H / st.h, kw = Math.sqrt(fx * fy);
+    const pt = (q) => [drClamp(drInt(q[0] * fx), DR_COORD_MIN, DR_COORD_MAX), drClamp(drInt(q[1] * fy), DR_COORD_MIN, DR_COORD_MAX)];
+    const out = drawClone(st);
+    out.w = W; out.h = H;
+    out.strokes = st.strokes.map(s => { const o = { c: s.c, w: drawClampStroke(s.w * kw), h: s.h, p: s.p.map(pt) }; if (s.q) o.q = s.q.slice(); return o; });
+    out.fills = (st.fills || []).map(f => ({ c: f.c, loops: f.loops.map(l => l.map(pt)) }));
+    return out;
+}
+
 // ----- Remplissage d'une forme fermée (outil « seau ») -----
 // Le clic est traité sur une image de travail : `barrier` (Uint8Array w × h, 1 = pixel d'un trait) est fournie par l'écran (draw-block.js : les traits tracés sur un
 // canevas). Tout ce qui suit est pur et testé : on part du pixel touché, on étale la couleur jusqu'aux traits (un trou de 2 pixels dans le tracé ne fait pas fuir),
 // puis on relève le contour de la zone (bord + trous) en polygones simplifiés, enregistrés comme les traits.
 
 // Un remplissage lu dans le texte (couleur, contours) ; null s'il est inutilisable.
-function drawFillFromText(color, text) {
+function drawFillFromText(color, text, lim) {
+    const L = lim || DR_LIM_FRAME;
     const loops = [];
     let total = 0;
     for (const part of String(text).split(';')) {
@@ -363,7 +433,7 @@ function drawFillFromText(color, text) {
         let x = 0, y = 0;
         for (let i = 0; i < nums.length; i += 2) {
             if (i === 0) { x = nums[0]; y = nums[1]; } else { x += nums[i]; y += nums[i + 1]; }
-            pts.push([drClamp(x, DR_COORD_MIN, DR_COORD_MAX), drClamp(y, DR_COORD_MIN, DR_COORD_MAX)]);
+            pts.push([drClamp(x, L.cmin, L.cmax), drClamp(y, L.cmin, L.cmax)]);
         }
         total += pts.length;
         if (total > DR_FILL_MAX_POINTS) return null;
@@ -520,11 +590,13 @@ function drawRemoveFill(st, i) {
 // Remplit de la couleur c la forme touchée en (x, y) (pixels du cadre). barrier : pixels des traits (voir plus haut), w × h = taille du cadre.
 // Un remplissage déjà posé sous ce point est remplacé (changer de couleur = refaire un clic). Un point posé sur un trait est ramené au pixel libre le plus proche (3 pixels).
 // Renvoie le nouveau cadre, ou null (rien à remplir, rien de changé, ou le dessin ne tiendrait plus dans un cadre).
-function drawFillAt(st, barrier, w, h, x, y, c) {
+// ox, oy (facultatifs) : place de l'image de travail dans le dessin (encre de la page : seule la partie visible de la page est analysée) ; x, y restent
+// en pixels du dessin, et les contours enregistrés aussi.
+function drawFillAt(st, barrier, w, h, x, y, c, ox = 0, oy = 0) {
     const color = drawColor(c);
     if (!color || !(w > 0 && h > 0) || barrier.length !== w * h) return null;
     const blocked = drawDilate(barrier, w, h, 1);   // un trou d'un ou deux pixels dans le tracé ne laisse pas passer la couleur
-    let sx = Math.floor(x), sy = Math.floor(y);
+    let sx = Math.floor(x - ox), sy = Math.floor(y - oy);
     if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null;
     if (blocked[sy * w + sx]) {
         let best = null, bd = 1e9;
@@ -548,12 +620,13 @@ function drawFillAt(st, barrier, w, h, x, y, c) {
         if (cand.length && cand.reduce((n, l) => n + l.length, 0) <= DR_FILL_MAX_POINTS) { loops = cand; break; }
     }
     if (!loops) return null;
+    if (ox || oy) loops = loops.map(l => l.map(q => [q[0] + ox, q[1] + oy]));
     const out = drawClone(st);
-    const px = sx + 0.5, py = sy + 0.5;
+    const px = sx + ox + 0.5, py = sy + oy + 0.5;
     out.fills = out.fills.filter(f => !drawInFill(f, px, py));
     out.fills.push({ c: color, loops });
-    if (out.fills.length > DR_MAX_FILLS) out.fills.shift();
-    if (drawFormat(out) === drawFormat(st)) return null;
+    if (out.fills.length > drLim(st).fills) out.fills.shift();
+    if (drawText(out) === drawText(st)) return null;
     return drawFits(out) ? out : null;
 }
 
@@ -597,5 +670,6 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = { DR_W_MIN, DR_W_MAX, DR_W_DEFAULT, DR_H_MIN, DR_H_MAX, DR_H_DEFAULT, DR_STROKE_MIN, DR_STROKE_MAX, DR_MAX_STROKES, DR_MAX_POINTS, DR_MAX_LENGTH,
         DR_HL_OPACITY, DR_COLORS, DR_COLOR_DEFAULT, DR_BG_COLORS, DR_SMOOTH_MIN, DR_SMOOTH_MAX, DR_SMOOTH_DEFAULT, drawBg, drawBgCss, drawResample, drawSmooth, drawSetBg, drawClampWidth, drawClampHeight, drawClampStroke, drawColor, drawDefault, drawStroke, drawParse, drawFormat, drawCanon, drawFits,
         DR_MAX_FILLS, DR_FILL_MAX_POINTS, drawFillFromText, drawFillText, drawFillSvg, drawFloodRegion, drawDilate, drawGrowInto, drawRegionLoops, drawSimplifyLoop, drawInFill, drawFillHit, drawRemoveFill, drawFillAt,
-        drawSegDist, drawSimplify, DR_LEVEL_MID, drawPressureLevel, drawLevelFactor, drawVarPathD, drawStrokeSvg, drawPathD, drawStrokeAttrs, drawSvgInner, drawAddStroke, drawEraseAt, drawClear, drawResize, drawScale, drawStubHtml, drawClipText, drawSplitClips };
+        drawSegDist, drawSimplify, DR_LEVEL_MID, drawPressureLevel, drawLevelFactor, drawVarPathD, drawStrokeSvg, drawPathD, drawStrokeAttrs, drawSvgInner, drawAddStroke, drawEraseAt, drawClear, drawResize, drawScale, drawScaleXY, drawStubHtml,
+        DR_INK_COORD_MAX, DR_INK_MAX_STROKES, DR_INK_MAX_FILLS, DR_INK_MAX_LENGTH, inkEmpty, inkParse, inkFormat, inkCanon, inkBounds, drawText, drawClipText, drawSplitClips };
 }

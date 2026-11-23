@@ -312,3 +312,77 @@ describe('remplissage d\'une forme fermée', () => {
         assert.equal(D.drawCanon(D.drawFormat(st)), D.drawFormat(st));
     });
 });
+
+describe('poignées : largeur et hauteur indépendantes', () => {
+    const base = D.drawParse('320,200|0f172a.4:10,20,100,0|dc2626@0,0,10,0,0,10');
+    test('étirement en largeur seulement : x suit, y et la hauteur ne bougent pas', () => {
+        const k = D.drawScaleXY(base, 2, 1);
+        assert.equal(k.w, 640); assert.equal(k.h, 200);
+        assert.deepEqual(k.strokes[0].p, [[20, 20], [220, 20]]);
+        assert.equal(k.strokes[0].w, 6);   // √(2 × 1) × 4 ≈ 5,7
+        assert.deepEqual(k.fills[0].loops[0], [[0, 0], [20, 0], [20, 10]]);
+        assert.equal(base.w, 320);
+    });
+    test('étirement en hauteur, bornes respectées, rien ne change → null', () => {
+        const k = D.drawScaleXY(base, 1, 1.5);
+        assert.equal(k.w, 320); assert.equal(k.h, 300);
+        assert.equal(D.drawScaleXY(base, 1, 1), null);
+        assert.equal(D.drawScaleXY(base, 100, 1).w, D.DR_W_MAX);
+        assert.equal(D.drawScaleXY(base, 0.01, 0.01).h, D.DR_H_MIN);
+        assert.equal(D.drawScaleXY(base, 'x', 1), null);
+    });
+    test('hauteur maximale d\'un cadre : 1600 (une feuille A3 en portrait)', () => {
+        assert.equal(D.DR_H_MAX, 1600);
+        assert.equal(D.drawParse('320,1600').h, 1600);
+    });
+});
+
+describe('dessin libre de la page (encre)', () => {
+    test('format : remplissages puis traits, sans en-tête ; grandes coordonnées acceptées', () => {
+        const st = D.inkParse('0f172a.3:10,5000,20,0|dc2626@100,100,50,0,0,50');
+        assert.equal(st.ink, true);
+        assert.equal(st.strokes.length, 1); assert.equal(st.fills.length, 1);
+        assert.deepEqual(st.strokes[0].p, [[10, 5000], [30, 5000]]);
+        assert.equal(D.inkFormat(st), 'dc2626@100,100,50,0,0,50|0f172a.3:10,5000,20,0');
+        assert.equal(D.inkCanon(D.inkFormat(st)), D.inkFormat(st));
+    });
+    test('vide ou invalide : pas d\'encre', () => {
+        assert.equal(D.inkCanon(''), '');
+        assert.equal(D.inkCanon('n\'importe quoi'), '');
+        assert.equal(D.inkCanon(null), '');
+        assert.equal(D.inkFormat(D.inkEmpty()), '');
+    });
+    test('un trait ajouté au-delà des limites d\'un cadre reste à sa place', () => {
+        const st = D.drawAddStroke(D.inkEmpty(), '#2563eb', 3, false, [[2500, 9000], [2600, 9100]], 0);
+        assert.equal(st.ink, true);
+        assert.deepEqual(st.strokes[0].p, [[2500, 9000], [2600, 9100]]);
+        assert.equal(D.drawAddStroke(D.drawParse('320,200'), '#2563eb', 3, false, [[2500, 9000], [2600, 9100]], 0).strokes[0].p[0][0], 1700);   // un cadre, lui, borne
+    });
+    test('gomme et effacement sur l\'encre', () => {
+        const st = D.inkParse('0f172a.4:3000,8000,100,0');
+        const cut = D.drawEraseAt(st, 3050, 8000, 4);
+        assert.equal(cut.strokes.length, 2);
+        assert.equal(cut.ink, true);
+        assert.ok(cut.strokes.every(s => s.p.every(q => q[1] === 8000)));
+        assert.equal(D.drawClear(st).strokes.length, 0);
+    });
+    test('rectangle occupé par l\'encre (épaisseur comprise)', () => {
+        assert.equal(D.inkBounds(D.inkEmpty()), null);
+        assert.deepEqual(D.inkBounds(D.inkParse('0f172a.4:100,200,50,30')), { x: 98, y: 198, w: 54, h: 34 });
+    });
+    test('remplissage sur une fenêtre de la page : les contours sont remis en pixels de la page', () => {
+        const w = 40, h = 40, barrier = new Uint8Array(w * h);
+        for (let i = 0; i < w; i++) { barrier[5 * w + i] = 1; barrier[35 * w + i] = 1; barrier[i * w + 5] = 1; barrier[i * w + 35] = 1; }
+        const st = D.drawFillAt(D.inkEmpty(), barrier, w, h, 1020, 5020, '#16a34a', 1000, 5000);
+        assert.ok(st && st.fills.length === 1);
+        const xs = st.fills[0].loops[0].map(q => q[0]), ys = st.fills[0].loops[0].map(q => q[1]);
+        assert.ok(Math.min(...xs) >= 1000 && Math.max(...xs) <= 1040);
+        assert.ok(Math.min(...ys) >= 5000 && Math.max(...ys) <= 5040);
+        assert.equal(D.drawFillHit(st, 1020, 5020), 0);
+    });
+    test('limites : 4000 traits, texte de 400 000 signes', () => {
+        assert.equal(D.DR_INK_MAX_STROKES, 4000);
+        const many = Array.from({ length: 4100 }, (_, i) => `0f172a.2:${i},10,1,1`).join('|');
+        assert.equal(D.inkParse(many).strokes.length, 4000);
+    });
+});

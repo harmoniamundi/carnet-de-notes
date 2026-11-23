@@ -71,13 +71,15 @@ function annotAlignIcon(kind) {
 // Cadre : un rectangle avec des lignes de texte. Supprimer : une corbeille.
 const ANNOT_CHORDS_ICON = '<svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true"><ellipse cx="4.5" cy="12" rx="2.4" ry="1.8" transform="rotate(-20 4.5 12)" fill="currentColor"/><ellipse cx="9" cy="9" rx="2.4" ry="1.8" transform="rotate(-20 9 9)" fill="currentColor"/><ellipse cx="13.5" cy="6" rx="2.4" ry="1.8" transform="rotate(-20 13.5 6)" fill="currentColor"/><path d="M6.8 11.4V1.8M11.3 8.4V1.8M15.8 5.4V1.8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>';
 const ANNOT_DRAW_ICON = '<svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 11c1.5-5 2.8-6 4-3.5s2.3 2 3-1.5c.4-1.6 1.6-1.8 3-.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const ANNOT_INK_ICON = '<svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true"><path d="M2 12.5c2-4.5 3.6-6 4.8-3.6s2.4 2.4 3.6-1.2c.9-2.6 2.4-3 4.6-.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.8 2.2l2.6 2.6-5.6 5.6-3 .6.6-3z" fill="currentColor" opacity=".85"/></svg>';
 const ANNOT_FRAME_ICON = '<svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 5.5h9M4.5 8.5h9M4.5 11.5h5.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>';
 const ANNOT_DELETE_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.2a1 1 0 0 0 1 .8h4.6a1 1 0 0 0 1-.8L12 4M6.6 6.5v5M9.4 6.5v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // La barre elle-même. Par défaut (mode édition, aucun cadre de texte choisi) elle ne montre que les boutons d'ajout : Texte, Portée, Dessin, Accords.
 // Les réglages du texte (police, taille, style, couleurs, alignement, symboles) n'apparaissent que lorsqu'un cadre de texte est choisi ou en édition
 // (classe « has-text » posée par l'appli) ; « Supprimer » n'apparaît que lorsqu'un bloc est choisi ou en édition (attribut hidden retiré par l'appli).
-function annotBarHtml() {
+// opts.ink (Carnet de notes) : ajoute le bouton « Dessin libre », qui active le dessin sur toute la page, indépendamment des blocs.
+function annotBarHtml(opts = {}) {
     const btn = (label, attrs, title, cls = '') => `<button type="button" class="ab-btn ${cls}" ${attrs} title="${title}" aria-label="${title}">${label}</button>`;
     const fonts = ANNOT_FONT_CHOICES.map(f => `<option value="${f.css.replace(/"/g, '&quot;')}" style="font-family:${f.css.replace(/"/g, '&quot;')}">${f.label}</option>`).join('');
     return `<div id="jam-annot-bar" class="annot-bar is-idle" role="toolbar" aria-label="Édition de la page">
@@ -118,6 +120,7 @@ function annotBarHtml() {
             ${btn('<svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true"><path d="M1 3h16M1 6.5h16M1 10h16M1 13.5h16" stroke="currentColor" stroke-width="1.2" fill="none"/><ellipse cx="9" cy="10" rx="2.6" ry="1.9" transform="rotate(-20 9 10)" fill="currentColor"/><path d="M11.4 9V1.5" stroke="currentColor" stroke-width="1.3"/></svg> Portée', 'data-insert-staff="1"', 'Ajouter une portée éditable (à la première place libre de la zone)', 'ab-txt ab-staff')}
             ${btn(ANNOT_DRAW_ICON + ' Dessin', 'data-insert-draw="1"', 'Ajouter un cadre de dessin libre : on dessine à la souris, au stylet ou au doigt, avec le choix de la couleur, de l\'épaisseur, du remplissage et de la gomme', 'ab-txt ab-draw')}
             ${btn(ANNOT_CHORDS_ICON + ' Accords', 'data-insert-chords="1"', 'Ajouter un bloc d\'accords jouables : on choisit chaque accord (fondamentale, qualité, tensions) et sa durée, et on l\'écoute au piano', 'ab-txt ab-chords')}
+            ${opts.ink ? btn(ANNOT_INK_ICON + ' Dessin libre', 'data-ink-toggle="1" aria-pressed="false"', 'Dessin libre : dessiner partout sur la page, par-dessus les blocs et indépendamment d\'eux (un second appui arrête)', 'ab-txt ab-ink') : ''}
         </div>
         ${btn(ANNOT_DELETE_ICON + ' Supprimer', 'data-delete="1" hidden', 'Supprimer le bloc choisi (ou en édition) de la page', 'ab-txt ab-del')}
         <div id="jam-annot-staff-host" class="ab-staff-host"></div>

@@ -65,7 +65,7 @@ class CarnetApp {
         const handlers = `tabindex="0" onkeydown="app.annotKeydown(event)" onfocus="app.annotFocus(this)"
                     onblur="app.annotBlur(this, event)" oninput="app.annotInput(this)" onpaste="app.annotPaste(event)"
                     oncopy="app.annotCopy(event)" oncut="app.annotCopy(event, true)" ondrop="event.preventDefault()"`;
-        stage.innerHTML = `${annotBarHtml()}
+        stage.innerHTML = `${annotBarHtml({ ink: true })}
             <div class="jam-annot-zone">
                 <div class="jam-annot-head"><span class="jam-annot-title" id="cn-page-title"></span><span class="cn-sheet-warn" id="cn-sheet-warn" role="status" hidden></span>${annotModeHtml('page')}${annotZoomHtml('page')}${annotToolsHtml()}${annotFullscreenHtml(false)}</div>
                 <div id="cn-page" class="jam-annot-text" data-editable="false" data-can-edit="true" role="group" spellcheck="false"
@@ -73,6 +73,15 @@ class CarnetApp {
             </div>`;
         this.zone = stage.querySelector('#cn-page');
         this._annotBindBar(stage.querySelector('#jam-annot-bar'));
+        // Dessin libre sur toute la page (carnet/carnet-ink.js) : un calque par-dessus les blocs, enregistré dans la page (page.ink).
+        this.ink = new InkLayer({
+            zone: () => this.zone,
+            editable: () => this._annotIsEditable(this.zone),
+            onChange: (text) => this.commitInk(text),
+            onActivate: () => this._annotInkUi(),
+            onDeactivate: () => this._annotInkUi(),
+            extent: () => this._annotInkExtent()
+        });
         stage.classList.add('jam-annot-barless'); // la barre n'apparaît que pendant l'édition
     }
 
@@ -147,12 +156,12 @@ class CarnetApp {
     // ===== État du document, annulation =====
     _snap() {
         const d = this.doc;
-        return JSON.stringify({ t: d.title, p: d.pages.map(x => [x.name, x.html]), c: d.current, s: d.settings, n: this.name });
+        return JSON.stringify({ t: d.title, p: d.pages.map(x => [x.name, x.html, x.ink || '']), c: d.current, s: d.settings, n: this.name });
     }
 
     _restore(str) {
         const o = JSON.parse(str);
-        this.doc = { title: o.t, pages: o.p.map(([name, html]) => ({ name, html })), current: o.c, settings: o.s };
+        this.doc = { title: o.t, pages: o.p.map(([name, html, ink]) => (ink ? { name, html, ink } : { name, html })), current: o.c, settings: o.s };
         this.name = o.n;
     }
 
@@ -209,6 +218,49 @@ class CarnetApp {
         this.withUndo(() => { page.html = v; });
     }
 
+    // Dessin libre de la page affichée (carnet/carnet-ink.js), validé : une entrée d'annulation par trait (ou geste de gomme, remplissage…).
+    commitInk(text) {
+        const page = this.doc.pages[this._zonePage];
+        if (!page) return;
+        const v = inkCanon(text || '');
+        if (v === (page.ink || '')) return;
+        this.withUndo(() => { if (v) page.ink = v; else delete page.ink; });
+        if (this.zone) this._annotSheetLayout(this.zone);   // le dessin peut faire naître une feuille de plus en bas
+    }
+
+    // Bouton « Dessin libre » de la barre : active ou arrête le dessin sur toute la page.
+    toggleInk(force) {
+        if (!this.ink) return;
+        const on = force === undefined ? !this.ink.isActive : !!force;
+        if (on) {
+            if (!this._annotIsEditable(this.zone)) { this.annotEdit.page = true; this._annotSyncMode(); }
+            this._annotLeaveFrame();
+            this.ink.activate();                       // ferme les éditeurs de blocs et vide la sélection
+            this._annotQuiet = true;
+            this.annotActivate(this.zone);             // la barre reste là : le bouton « Dessin libre » allumé dit qu'on dessine
+        } else this.ink.deactivate();
+        this._annotInkUi();
+    }
+
+    _annotInkUi() {
+        const b = document.querySelector('#jam-annot-bar [data-ink-toggle]');
+        const on = !!(this.ink && this.ink.isActive);
+        if (b) { b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    }
+
+    // Canevas utile pour le dessin libre (pixels de la page) : la largeur de la feuille (ou de la zone), la hauteur des feuilles ou des blocs.
+    _annotInkExtent() {
+        const ed = this.zone;
+        if (!ed) return { w: 0, h: 0 };
+        const cv = ed.__canvas, rects = cv ? cv.blocks().map(b => cv.rectOf(b)) : [];
+        const sh = ed.__sheet;
+        if (sh) {
+            const ib = this.ink ? this.ink.bounds() : null;
+            return { w: sh.size.w, h: sheetsHeight(sheetCount(ib ? rects.concat([ib]) : rects, sh.size), sh.size) };
+        }
+        return { w: acCanvasWidth(ed), h: rects.reduce((m, r) => Math.max(m, r.y + r.h), 0) };
+    }
+
     // ===== Affichage =====
     renderAll() {
         this.renderHeader();
@@ -259,6 +311,23 @@ class CarnetApp {
             while (sheets.length <= k) sheets.push([]);
             sheets[k].push(c);
         });
+        // Dessin libre de la page : sur chaque feuille qu'il touche, un calque découpé à la feuille (posé par-dessus les blocs, comme à l'écran).
+        const ink = ed === this.zone && this.ink ? this.ink : null, ib = ink ? ink.bounds() : null;
+        if (ib) {
+            const inner = drawSvgInner(ink.st);
+            const k0 = sheetOfY(ib.y, size), k1 = sheetOfY(ib.y + ib.h - 1, size);
+            for (let k = k0; k <= k1; k++) {
+                const top = sheetTop(k, size);
+                if (ib.y >= top + size.h || ib.y + ib.h <= top) continue;   // seulement dans l'espace entre deux feuilles
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('class', 'annot-ink-print');
+                svg.setAttribute('width', String(size.w)); svg.setAttribute('height', String(size.h));
+                svg.setAttribute('viewBox', `0 ${top} ${size.w} ${size.h}`);
+                svg.innerHTML = inner;
+                while (sheets.length <= k) sheets.push([]);
+                sheets[k].push(svg);
+            }
+        }
         return sheets;
     }
 
@@ -373,6 +442,7 @@ class CarnetApp {
         const t = document.getElementById('cn-page-title');
         if (t) t.textContent = page.name;
         this._annotHydrate(ed);
+        if (this.ink) this.ink.attach(page.ink || '');
         this._annotSyncMode();
         this._annotApplyZoom(ed);
     }
@@ -431,7 +501,9 @@ class CarnetApp {
         if (!src || this.doc.pages.length >= CARNET_MAX_PAGES) return;
         this._flush();
         this.withUndo(() => {
-            this.doc.pages.splice(i + 1, 0, { name: carnetCleanText(`${src.name} (copie)`, CARNET_PAGE_NAME_MAX), html: src.html });
+            const copy = { name: carnetCleanText(`${src.name} (copie)`, CARNET_PAGE_NAME_MAX), html: src.html };
+            if (src.ink) copy.ink = src.ink;
+            this.doc.pages.splice(i + 1, 0, copy);
             this.doc.current = i + 1;
         });
         this.renderTabs();
@@ -456,10 +528,10 @@ class CarnetApp {
         if (!page) return;
         this._flush();
         const only = this.doc.pages.length === 1;
-        const hasContent = !!sanitizeNoteHtml(page.html || '', PAGE_NOTE_MAX);
+        const hasContent = !!sanitizeNoteHtml(page.html || '', PAGE_NOTE_MAX) || !!page.ink;
         if (hasContent && !confirm(only ? `Vider la page « ${page.name} » ?` : `Supprimer la page « ${page.name} » et son contenu ? (↶ la rétablit)`)) return;
         this.withUndo(() => {
-            if (only) { page.html = ''; return; }
+            if (only) { page.html = ''; delete page.ink; return; }
             this.doc.pages.splice(i, 1);
             this.doc.current = Math.min(i, this.doc.pages.length - 1);
         });
@@ -1158,7 +1230,8 @@ class CarnetApp {
             b.classList.toggle('is-straddle', cut);
             if (out || cut) bad++;
         });
-        const bg = sheetBackground(sh.size, ed.__zoom, ed.__ox, sheetCount(rects, sh.size), sheetBrokenGaps(rects, sh.size), SHEET_MARGIN);
+        const ib = this.ink && ed === this.zone ? this.ink.bounds() : null;   // le dessin libre compte aussi : dessiner en bas fait naître une feuille
+        const bg = sheetBackground(sh.size, ed.__zoom, ed.__ox, sheetCount(ib ? rects.concat([ib]) : rects, sh.size), sheetBrokenGaps(rects, sh.size), SHEET_MARGIN);
         ed.style.backgroundImage = bg.image; ed.style.backgroundSize = bg.size; ed.style.backgroundPosition = bg.position;
         ed.style.backgroundRepeat = bg.repeat; ed.style.backgroundAttachment = bg.attachment;
         ed.style.setProperty('--sheets-h', `${bg.height + 24}px`);
@@ -1279,7 +1352,8 @@ class CarnetApp {
         this._annotNormalize(ed);
         const html = sanitizeNoteHtml(annotationHtmlForSave(ed), PAGE_NOTE_MAX);
         this.commitPageNote(html);
-        if (!html && ed.innerHTML !== '') ed.innerHTML = ''; // champ vraiment vide : le texte d'aide réapparaît
+        if (!html && ed.querySelector(':scope > :not(.annot-ink)')) ed.innerHTML = ''; // champ vraiment vide : le texte d'aide réapparaît
+        if (this.ink && ed === this.zone) this.ink.ensureAttached();               // le calque du dessin libre n'est pas dans le texte de la page
         ed.__html = html;
         this._annotSheetLayout(ed); // les blocs ont pu bouger ou grandir : feuilles et cadres rouges à jour
     }
@@ -1598,6 +1672,8 @@ class CarnetApp {
         if ((b = t.closest('[data-size-step]'))) this.annotSetSize(nextAnnotSize(this._annotCurrentSize(), parseInt(b.dataset.sizeStep, 10)));
         else if ((b = t.closest('[data-menu]'))) this._annotToggleMenu(b.dataset.menu, b);
         else if ((b = t.closest('[data-cmd]'))) this.annotCmd(b.dataset.cmd);
+        else if (t.closest('[data-ink-toggle]')) this.toggleInk();
+        else if (this.ink && this.ink.isActive && t.closest('[data-insert-staff], [data-insert-frame], [data-insert-chords], [data-insert-draw]')) { this.toggleInk(false); this._annotBarClick(ev); }
         else if (t.closest('[data-insert-staff]')) this.annotInsertStaff();
         else if (t.closest('[data-insert-frame]')) this.annotInsertFrame();
         else if (t.closest('[data-insert-chords]')) this.annotInsertChords();
@@ -2247,6 +2323,7 @@ class CarnetApp {
             const pen = zone.querySelector('[data-annot-mode]');
             if (pen) { pen.classList.toggle('is-on', on); pen.setAttribute('aria-pressed', on ? 'true' : 'false'); }
         }
+        if (!on && this.ink && this.ink.isActive) this.ink.deactivate(); // hors édition, plus de dessin libre (le dessin reste affiché)
         if (was && !on) { // on quitte l'édition : texte validé, sélection vidée, barre rangée
             if (this._annotActive === ed) this.annotDeactivate();
             else if (ed.__canvas) ed.__canvas.clearSelection(true);

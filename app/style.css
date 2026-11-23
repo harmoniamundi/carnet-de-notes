@@ -31,7 +31,7 @@
     box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
 }
 /* Zone sans aucun bloc : texte d'aide gris (il disparaît dès qu'un bloc est posé). On n'écrit jamais en dehors d'un cadre. */
-.jam-annot-text:not(:has(.annot-staff, .annot-frame, .annot-chords, .annot-draw))::before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
+.jam-annot-text:not(:has(.annot-staff, .annot-frame, .annot-chords, .annot-draw, .annot-ink.has-ink))::before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
 .jam-annot-text:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
 .jam-annot-text[data-editable="false"] { cursor: default; }
 .jam-annot-text[data-editable="false"]:focus { outline: none; }
@@ -490,9 +490,20 @@ body { background: #121212; color: #f1f5f9; font: 14px/1.4 system-ui, -apple-sys
 .annot-draw.is-editing > .annot-draw-edit { background: #1e293b; box-shadow: 0 0 0 2px #3b82f6; }
 .annot-draw-grip { display: none; position: absolute; right: -7px; bottom: -7px; z-index: 3; width: 16px; height: 16px; border-radius: 4px; background: #2563eb; cursor: nwse-resize; touch-action: none;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .45); background-image: linear-gradient(135deg, transparent 0 55%, #fff 55% 62%, transparent 62% 72%, #fff 72% 79%, transparent 79%); }
+/* Bord droit (largeur) et bord bas (hauteur) : une barrette au milieu du bord, et toute la longueur du bord est saisissable. */
+.annot-draw-grip.g-e, .annot-draw-grip.g-s { background: transparent; background-image: none; box-shadow: none; border-radius: 0; }
+.annot-draw-grip.g-e { right: -6px; top: 8px; bottom: 8px; width: 12px; height: auto; cursor: ew-resize; }
+.annot-draw-grip.g-s { bottom: -6px; left: 8px; right: 8px; height: 12px; width: auto; cursor: ns-resize; }
+.annot-draw-grip.g-e::after, .annot-draw-grip.g-s::after { content: ''; position: absolute; left: 50%; top: 50%; border-radius: 3px; background: #2563eb; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); transform: translate(-50%, -50%); }
+.annot-draw-grip.g-e::after { width: 6px; height: 26px; max-height: 100%; }
+.annot-draw-grip.g-s::after { width: 26px; height: 6px; max-width: 100%; }
+.annot-draw-grip.g-e:hover::after, .annot-draw-grip.g-s:hover::after { background: #1d4ed8; }
+.annot-draw.is-resizing, .annot-draw.is-resizing * { transition: none !important; }
 .annot-draw.is-editing > .annot-draw-grip, .annot-draw.is-picked > .annot-draw-grip { display: block; }
 .jam-annot-text > .annot-draw.is-editing { z-index: 20; }
-@media (hover: none) { .jam-annot-text[data-editable="true"] .annot-draw > .annot-draw-edit { opacity: .85; width: 24px; height: 24px; left: calc(100% + 5px); top: 0; border-radius: 12px; } .annot-draw-grip { width: 26px; height: 26px; right: -11px; bottom: -11px; border-radius: 6px; } }
+@media (hover: none) { .jam-annot-text[data-editable="true"] .annot-draw > .annot-draw-edit { opacity: .85; width: 24px; height: 24px; left: calc(100% + 5px); top: 0; border-radius: 12px; } .annot-draw-grip.g-se { width: 26px; height: 26px; right: -11px; bottom: -11px; border-radius: 6px; }
+    .annot-draw-grip.g-e { right: -11px; width: 22px; top: 16px; bottom: 16px; } .annot-draw-grip.g-s { bottom: -11px; height: 22px; left: 16px; right: 16px; }
+    .annot-draw-grip.g-e::after { width: 8px; height: 34px; } .annot-draw-grip.g-s::after { width: 34px; height: 8px; } }
 .annot-drag-ghost .annot-draw-svg { background: #fff; }
 
 /* Fenêtre d'outils du dessin */
@@ -623,3 +634,18 @@ body.cn-fake-fs .cn-tabs { padding-top: max(0px, env(safe-area-inset-top)); }
     #cn-print .cn-print-sheet.jam-annot-text:last-child { break-after: auto; page-break-after: auto; }
     #cn-print .cn-print-sheet.jam-annot-text::before { content: none; }
 }
+
+/* ===== Dessin libre sur toute la page (carnet/carnet-ink.js) =====
+   Un calque SVG posé sur le canevas de la page, au-dessus des blocs, zoomé comme eux. Au repos il laisse passer les clics (les blocs restent utilisables) ;
+   en mode « Dessin libre », il prend le stylet, la souris et le doigt sur toute la page. */
+.jam-annot-text > .annot-ink { position: absolute; left: 0; top: 0; z-index: 15; overflow: visible; pointer-events: none; transform-origin: 0 0; }
+.jam-annot-text.is-zoomed:not(.legacy-flow) > .annot-ink { transform: translateX(var(--ox, 0px)) scale(var(--z, 1)); }
+.jam-annot-text > .annot-ink.is-inking { z-index: 35; pointer-events: auto; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.jam-annot-text > .annot-ink.is-inking.is-pen-only { touch-action: pan-x pan-y pinch-zoom; }   /* un stylet a servi : le doigt fait défiler la page */
+.jam-annot-text > .annot-ink.is-inking.is-fill { cursor: cell; }
+.jam-annot-text > .annot-ink.is-inking.is-eraser { cursor: none; }
+.annot-ink-ring { display: none; pointer-events: none; fill: rgba(255, 255, 255, .35); stroke: #0f172a; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.jam-annot-text.is-inking-page { outline: 2px solid #8b5cf6; outline-offset: -2px; }
+.jam-annot-text.is-inking-page > .annot-staff, .jam-annot-text.is-inking-page > .annot-frame, .jam-annot-text.is-inking-page > .annot-chords, .jam-annot-text.is-inking-page > .annot-draw { pointer-events: none; }
+.ab-btn.ab-ink.is-on { background: #7c3aed; border-color: #c4b5fd; color: #fff; }
+#cn-print .annot-ink-print { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; z-index: 15; }

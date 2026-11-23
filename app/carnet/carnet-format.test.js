@@ -169,3 +169,22 @@ describe('limites d\'une page', () => {
         assert.match(html, /Titre 49/);
     });
 });
+
+describe('dessin libre de la page', () => {
+    test('gardé avec la page, nettoyé, absent du fichier quand il est vide', () => {
+        const c = F.sanitizeCarnet({ pages: [{ name: 'A', html: '', ink: '0f172a.3:10,10,5,5|zzz' }, { name: 'B', html: '', ink: '' }] });
+        assert.equal(c.pages[0].ink, '0f172a.3:10,10,5,5');
+        assert.equal('ink' in c.pages[1], false);
+        const file = F.carnetToFile(c);
+        assert.equal(file.pages[0].ink, '0f172a.3:10,10,5,5');
+        assert.equal('ink' in file.pages[1], false);
+    });
+    test('une page qui n\'a que du dessin libre n\'est pas vide ; la signature change avec lui', () => {
+        const a = F.newCarnet(), b = F.newCarnet();
+        b.pages[0].ink = '0f172a.3:10,10,5,5';
+        assert.equal(F.carnetIsEmpty(a), true);
+        assert.equal(F.carnetIsEmpty(b), false);
+        assert.notEqual(F.carnetSignature(a), F.carnetSignature(b));
+        assert.equal(F.carnetPageIsEmpty({ html: '' }), true);
+    });
+});

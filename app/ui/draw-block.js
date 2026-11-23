@@ -1,7 +1,9 @@
 // ui/draw-block.js — cadre de dessin libre posé sur le canevas d'une page du Carnet (<div class="annot-draw" data-draw="…" data-at="x,y">).
 // On y dessine à la souris, au stylet ou au doigt (événements « pointeur » : un même code pour les trois). Au repos, le cadre se déplace comme les autres
 // blocs (ui/annot-canvas.js) ; le crayon ✎ (ou un double-clic) l'ouvre en édition : une petite fenêtre propose l'outil (crayon, surligneur, remplissage, gomme), la couleur,
-// l'épaisseur, annuler / rétablir et « Tout effacer » ; une poignée en bas à droite change la taille du cadre.
+// l'épaisseur, annuler / rétablir et « Tout effacer » ; trois poignées (bord droit, bord bas, coin bas droit) changent la largeur et la hauteur du cadre,
+// indépendamment l'une de l'autre (Maj sur le coin : proportions gardées).
+// La même fenêtre d'outils sert au dessin libre sur toute la page (carnet/carnet-ink.js, v.ink : sans fond ni poignées).
 // Le format, la simplification des traits et la gomme sont dans ui/draw-notes.js (sans DOM, testé) ; ici, seulement l'écran.
 // Chargé par index.html via <script src="app/ui/draw-block.js"> (après ui/draw-notes.js et ui/annot-canvas.js).
 
@@ -77,9 +79,12 @@ function drawEditorHtml(v) {
         <div class="dr-row">
             <button type="button" class="jm-chip${pen.pressure !== false ? ' is-on' : ''}" data-dr="pressure" aria-pressed="${pen.pressure !== false}" title="Allumé : avec un stylet, le trait s'épaissit quand on appuie et s'affine quand on allège (l'épaisseur réglée est celle d'une pression moyenne). Sans effet à la souris ou au doigt.">Pression du stylet</button>
         </div>` : ''}`;
-    const done = '<button type="button" class="jm-btn jm-primary" data-dr="done" title="Fermer l\'éditeur (Échap)">Terminé</button>';
+    const done = v.ink
+        ? '<button type="button" class="jm-btn jm-primary" data-dr="done" title="Quitter le dessin libre (Échap)">Terminé</button>'
+        : '<button type="button" class="jm-btn jm-primary" data-dr="done" title="Fermer l\'éditeur (Échap)">Terminé</button>';
+    const title = v.ink ? 'Dessin libre' : 'Dessin';
     if (v.collapsed) {   // repliée : le bandeau seul (annuler / rétablir, rouvrir les outils, terminer)
-        return `<div class="jm-head cb-head" title="Glisser le bandeau pour déplacer la fenêtre"><span class="jm-title">Dessin</span>
+        return `<div class="jm-head cb-head" title="Glisser le bandeau pour déplacer la fenêtre"><span class="jm-title">${title}</span>
             <span class="dr-head-btns">
                 <button type="button" class="jm-btn" data-dr="undo" title="Annuler le dernier trait" aria-label="Annuler"${v.canUndo ? '' : ' disabled'}>↶</button>
                 <button type="button" class="jm-btn" data-dr="redo" title="Rétablir" aria-label="Rétablir"${v.canRedo ? '' : ' disabled'}>↷</button>
@@ -87,7 +92,16 @@ function drawEditorHtml(v) {
                 ${done}
             </span></div>`;
     }
-    return `<div class="jm-head cb-head" title="Glisser le bandeau pour déplacer la fenêtre"><span class="jm-title">Dessin</span>
+    const frameRows = v.ink
+        ? `<div class="dr-row dr-fillhint">On dessine partout sur la page, par-dessus les blocs (qui restent en place). Avec un stylet, le doigt fait défiler la page.</div>`
+        : `<div class="dr-sec">Fond du cadre</div>
+        <div class="dr-row dr-colors" role="group" aria-label="Fond du cadre">${bgSw}
+            <label class="dr-sw dr-sw-custom${bgCustom ? ' is-on' : ''}" title="Autre fond…" style="${bgCustom ? `background:${shown}` : ''}"><input type="color" data-dr="bgcustom" value="${bgCustom ? shown : '#ffffff'}" aria-label="Autre couleur de fond"></label>
+        </div>
+        <div class="dr-row">
+            <button type="button" class="jm-chip${pen.fit !== false ? ' is-on' : ''}" data-dr="fit" aria-pressed="${pen.fit !== false}" title="Allumé : tirer les poignées du cadre agrandit, réduit ou étire aussi le dessin. Éteint : le cadre change de taille, le dessin reste tel quel.">Le dessin suit le cadre</button>
+        </div>`;
+    return `<div class="jm-head cb-head" title="Glisser le bandeau pour déplacer la fenêtre"><span class="jm-title">${title}</span>
             <span class="dr-head-btns">
                 <button type="button" class="jm-btn" data-dr="fold" aria-expanded="true" title="Réduire la fenêtre pour pouvoir dessiner (les outils se rouvrent d'un appui)">▾ Réduire</button>
                 ${done}
@@ -99,17 +113,11 @@ function drawEditorHtml(v) {
             <label class="dr-sw dr-sw-custom${custom ? ' is-on' : ''}" title="Autre couleur…" style="${custom ? `background:${L.drawColor(pen.color)}` : ''}"><input type="color" data-dr="custom" value="${L.drawColor(pen.color) || '#0f172a'}" aria-label="Autre couleur"></label>
         </div>`}
         ${sizeRows}
-        <div class="dr-sec">Fond du cadre</div>
-        <div class="dr-row dr-colors" role="group" aria-label="Fond du cadre">${bgSw}
-            <label class="dr-sw dr-sw-custom${bgCustom ? ' is-on' : ''}" title="Autre fond…" style="${bgCustom ? `background:${shown}` : ''}"><input type="color" data-dr="bgcustom" value="${bgCustom ? shown : '#ffffff'}" aria-label="Autre couleur de fond"></label>
-        </div>
-        <div class="dr-row">
-            <button type="button" class="jm-chip${pen.fit !== false ? ' is-on' : ''}" data-dr="fit" aria-pressed="${pen.fit !== false}" title="Allumé : tirer la poignée du cadre agrandit ou réduit aussi le dessin. Éteint : le cadre change de taille, le dessin reste tel quel.">Le dessin suit le cadre</button>
-        </div>
+        ${frameRows}
         <div class="dr-row">
             <button type="button" class="jm-btn" data-dr="undo" title="Annuler le dernier trait"${v.canUndo ? '' : ' disabled'}>↶</button>
             <button type="button" class="jm-btn" data-dr="redo" title="Rétablir"${v.canRedo ? '' : ' disabled'}>↷</button>
-            <button type="button" class="jm-btn jm-danger" data-dr="clear" title="Effacer tout le dessin du cadre"${v.hasStrokes ? '' : ' disabled'}>Tout effacer</button>
+            <button type="button" class="jm-btn jm-danger" data-dr="clear" title="${v.ink ? 'Effacer tout le dessin libre de la page' : 'Effacer tout le dessin du cadre'}"${v.hasStrokes ? '' : ' disabled'}>Tout effacer</button>
         </div>`;
 }
 
@@ -135,14 +143,21 @@ class DrawBlockView {
         this.editBtn.title = 'Dessiner (un second clic referme l\'éditeur)'; this.editBtn.setAttribute('aria-label', 'Dessiner dans ce cadre'); this.editBtn.textContent = '✎';
         this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         this.svg.setAttribute('class', 'annot-draw-svg');
-        this.grip = document.createElement('div');
-        this.grip.className = 'annot-draw-grip'; this.grip.setAttribute('contenteditable', 'false'); this.grip.title = 'Changer la taille du cadre';
+        // Poignées : bord droit (largeur), bord bas (hauteur), coin (les deux, librement ; Maj : proportions gardées).
+        const mkGrip = (dir, title) => {
+            const g = document.createElement('div');
+            g.className = `annot-draw-grip g-${dir}`; g.dataset.dir = dir; g.setAttribute('contenteditable', 'false'); g.title = title;
+            return g;
+        };
+        this.grips = [mkGrip('e', 'Changer la largeur du cadre'), mkGrip('s', 'Changer la hauteur du cadre'),
+            mkGrip('se', 'Changer la largeur et la hauteur du cadre (Maj : garder les proportions)')];
+        this.grip = this.grips[2];
         this.ring = document.createElement('div');
         this.ring.className = 'annot-draw-eraser'; this.ring.setAttribute('aria-hidden', 'true');
         el.appendChild(this.svg);
         el.appendChild(this.ring);
         el.appendChild(this.editBtn);
-        el.appendChild(this.grip);
+        this.grips.forEach(g => el.appendChild(g));
         this._showPos();
         this._render();
         this._bind();
@@ -251,7 +266,7 @@ class DrawBlockView {
         const pen = DRB_PEN;
         if (pen.tool === 'fill') {   // un simple appui : la forme touchée est remplie
             const [fx, fy] = this._pt(ev);
-            const next = drawFillAt(this.st, this._barrier(), this.st.w, this.st.h, fx, fy, pen.color);
+            const next = this._fillAt(fx, fy, pen.color);
             if (next) this._apply(next); else this._hint(this.st.fills.length >= DR_MAX_FILLS ? 'Trop de remplissages : effacez-en' : 'Rien à remplir ici : touchez une zone vide, pas un trait');
             return;
         }
@@ -319,13 +334,17 @@ class DrawBlockView {
         svg.addEventListener('pointermove', onMove); svg.addEventListener('pointerup', onUp); svg.addEventListener('pointercancel', onCancel);
     }
 
+    _fillAt(x, y, color) { return drawFillAt(this.st, this._barrier(), this.st.w, this.st.h, x, y, color); }
+
     // Image des traits du cadre (pour le remplissage) : Uint8Array w × h, 1 = pixel pris par un trait (au moins à moitié recouvert). Les traits sont redessinés sur un canevas
     // de la taille du cadre, avec les mêmes chemins que le SVG ; le surligneur compte comme un trait plein (c'est une limite de forme, pas une couleur).
-    _barrier() {
-        const { w, h } = this.st;
+    // win (facultatif) : { x, y, w, h } partie du dessin à analyser (encre de la page) ; par défaut tout le cadre.
+    _barrier(win) {
+        const { w, h } = win || this.st;
         const cv = document.createElement('canvas');
         cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d', { willReadFrequently: true });
+        if (win) ctx.translate(-win.x, -win.y);
         ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
         this.st.strokes.forEach((s) => {
             if (s.q && s.q.length === s.p.length && !s.h) { ctx.fill(new Path2D(drawVarPathD(s.p.map((q, k) => [q[0], q[1], s.q[k]]), drawClampStroke(s.w)))); return; }
@@ -348,30 +367,44 @@ class DrawBlockView {
 
     _ringHide() { this.ring.style.display = 'none'; }
 
-    // Poignée du coin bas droit : change la taille du cadre (les traits ne bougent pas).
-    _gripDown(ev) {
+    // Poignées : `dir` = 'e' (bord droit : largeur), 's' (bord bas : hauteur) ou 'se' (coin : largeur et hauteur, librement ; Maj : proportions gardées).
+    // « Le dessin suit le cadre » allumé : le dessin est agrandi, réduit ou étiré avec le cadre ; éteint : seul le cadre change, les traits ne bougent pas.
+    // L'affichage suit le pointeur image par image (requestAnimationFrame), toujours calculé depuis l'état de départ : aucun à-coup, aucune perte de précision.
+    _gripDown(ev, dir) {
         if (!this.editable || ev.button > 0) return;
         ev.preventDefault(); ev.stopPropagation();
         if (this.opts.onGrab) this.opts.onGrab(this);
-        const g = this.grip;
+        const g = ev.currentTarget || this.grip;
         try { g.setPointerCapture(ev.pointerId); } catch (e) { /* non pris en charge */ }
         const r = this.svg.getBoundingClientRect();
         const kx = r.width > 0 ? this.st.w / r.width : 1, ky = r.height > 0 ? this.st.h / r.height : 1;
         const x0 = ev.clientX, y0 = ev.clientY, base = this.st;
-        const fit = DRB_PEN.fit !== false;   // le dessin suit le cadre (comme les autres cadres) ou le cadre seul change
-        let moved = false;
-        const onMove = (e2) => {
-            const w = base.w + (e2.clientX - x0) * kx, h = base.h + (e2.clientY - y0) * ky;
-            // Proportions conservées : le facteur est la projection du glissement sur la diagonale du cadre.
-            const nx = fit ? drawScale(base, (w * base.w + h * base.h) / (base.w * base.w + base.h * base.h)) : drawResize(base, w, h);
-            if (nx) { this.st = nx; moved = true; this._render(); if (this.pop) this._popPosition(); }
+        const fit = DRB_PEN.fit !== false;
+        const dx = dir !== 's', dy = dir !== 'e';
+        let moved = false, raf = 0, last = null;
+        this.el.classList.add('is-resizing');
+        const step = () => {
+            raf = 0;
+            const e2 = last;
+            if (!e2) return;
+            const w = dx ? base.w + (e2.clientX - x0) * kx : base.w, h = dy ? base.h + (e2.clientY - y0) * ky : base.h;
+            let nx;
+            if (dir === 'se' && e2.shiftKey) {   // proportions gardées : facteur = projection du glissement sur la diagonale du cadre
+                const k = (w * base.w + h * base.h) / (base.w * base.w + base.h * base.h);
+                nx = fit ? drawScale(base, k) : drawResize(base, base.w * k, base.h * k);
+            } else nx = fit ? drawScaleXY(base, w / base.w, h / base.h) : drawResize(base, w, h);
+            if (!nx) nx = base;
+            if (nx.w === this.st.w && nx.h === this.st.h) return;
+            this.st = nx; moved = nx !== base; this._render(); if (this.pop) this._popPosition();
         };
+        const onMove = (e2) => { last = e2; if (!raf) raf = requestAnimationFrame(step); };
         const onEnd = () => {
             g.removeEventListener('pointermove', onMove); g.removeEventListener('pointerup', onEnd); g.removeEventListener('pointercancel', onEnd);
             try { g.releasePointerCapture(ev.pointerId); } catch (e) { /* déjà relâché */ }
-            if (!moved) return;
-            const cur = this.st; this.st = base;
-            this.undoStack.push(base); this.redoStack = []; this.st = cur;
+            if (raf) { cancelAnimationFrame(raf); step(); }
+            this.el.classList.remove('is-resizing');
+            if (!moved || this.st === base) return;
+            this.undoStack.push(base); this.redoStack = [];
             this._popRender();
             if (this.opts.onMoved) this.opts.onMoved(this); else this.commit();
         };
@@ -388,7 +421,7 @@ class DrawBlockView {
             if (!this.editable) return;
             if (this.isActive) { this.deactivate(); if (this.opts.onFocusBack) this.opts.onFocusBack(this); } else this.activate();
         });
-        this.grip.addEventListener('pointerdown', (ev) => this._gripDown(ev));
+        this.grips.forEach(g => g.addEventListener('pointerdown', (ev) => this._gripDown(ev, g.dataset.dir)));
         this.svg.addEventListener('pointerdown', (ev) => this._penDown(ev));
         // Gomme : un rond à la taille réelle de la gomme suit le curseur.
         this.svg.addEventListener('pointermove', (ev) => this._ringAt(ev));
