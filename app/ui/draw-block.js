@@ -93,7 +93,7 @@ function drawEditorHtml(v) {
             </span></div>`;
     }
     const frameRows = v.ink
-        ? `<div class="dr-row dr-fillhint">On dessine partout sur la page, par-dessus les blocs (qui restent en place). Avec un stylet, le doigt fait défiler la page.</div>`
+        ? `<div class="dr-row dr-fillhint">On dessine partout sur la page, par-dessus les blocs (qui restent en place). Le stylet ne fait jamais défiler la page ; une fois le stylet utilisé, le doigt la fait défiler.</div>`
         : `<div class="dr-sec">Fond du cadre</div>
         <div class="dr-row dr-colors" role="group" aria-label="Fond du cadre">${bgSw}
             <label class="dr-sw dr-sw-custom${bgCustom ? ' is-on' : ''}" title="Autre fond…" style="${bgCustom ? `background:${shown}` : ''}"><input type="color" data-dr="bgcustom" value="${bgCustom ? shown : '#ffffff'}" aria-label="Autre couleur de fond"></label>

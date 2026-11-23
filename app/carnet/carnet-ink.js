@@ -29,7 +29,8 @@ class InkLayer {
         this.svg = svg;
         this.el = svg;   // nom attendu par les méthodes reprises de DrawBlockView
         svg.addEventListener('pointerdown', (ev) => {
-            if (ev.pointerType === 'pen' && !this._penSeen) { this._penSeen = true; svg.classList.add('is-pen-only'); }
+            if (ev.pointerType === 'pen' && !this._penSeen) this._penSeen = true;
+            if (ev.pointerType === 'touch' && this._penSeen) { this._fingerPan(ev); return; }   // un stylet a servi : le doigt fait défiler (sans jamais dessiner)
             this._penDown(ev);
         });
         svg.addEventListener('pointermove', (ev) => this._ringAt(ev));
@@ -176,11 +177,13 @@ class InkLayer {
 
     toggle() { if (this.active) this.deactivate(); else this.activate(); }
 
-    // Pendant le dessin, un doigt ou le stylet qui glisse sur la page dessine : la page ne défile pas (sauf au doigt, quand un stylet a servi).
+    // Pendant le dessin, le navigateur ne fait JAMAIS défiler la page sous le stylet ni sous le doigt (touch-action: none sur le calque, et touchstart /
+    // touchmove annulés : sur iPad, le stylet est un « toucher » pour Safari, et le laisser défiler ferait bouger la zone en plein trait).
+    // Le défilement au doigt, quand un stylet a servi, est fait par l'appli elle-même (_fingerPan) : il ne peut pas être déclenché par le stylet.
     _touchLock(on) {
         if (on) {
             if (this._touchBlock) return;
-            this._touchBlock = (ev) => { if (ev.cancelable && this.active && !this._penSeen && this.svg.contains(ev.target)) ev.preventDefault(); };
+            this._touchBlock = (ev) => { if (ev.cancelable && this.active && this.svg.contains(ev.target)) ev.preventDefault(); };
             document.addEventListener('touchmove', this._touchBlock, { passive: false });
             this.svg.addEventListener('touchstart', this._touchBlock, { passive: false });
         } else if (this._touchBlock) {
@@ -188,6 +191,29 @@ class InkLayer {
             this.svg.removeEventListener('touchstart', this._touchBlock);
             this._touchBlock = null;
         }
+    }
+
+    // Défilement au doigt (seulement quand un stylet a servi) : la zone suit le doigt ; un second doigt (pincement pour zoomer) arrête le défilement.
+    _fingerPan(ev) {
+        const ed = this._zone();
+        if (!ed || !this.active) return;
+        ev.preventDefault(); ev.stopPropagation();
+        if (this._pan) { this._pan.stop(); return; }   // deux doigts : on laisse le pincement (zoom) à la zone
+        const svg = this.svg, id = ev.pointerId;
+        let x = ev.clientX, y = ev.clientY;
+        try { svg.setPointerCapture(id); } catch (e) { /* non pris en charge */ }
+        const move = (e2) => {
+            if (e2.pointerId !== id) return;
+            ed.scrollLeft -= e2.clientX - x; ed.scrollTop -= e2.clientY - y;
+            x = e2.clientX; y = e2.clientY;
+        };
+        const stop = () => {
+            svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', stop); svg.removeEventListener('pointercancel', stop);
+            try { svg.releasePointerCapture(id); } catch (e) { /* déjà relâché */ }
+            this._pan = null;
+        };
+        this._pan = { stop };
+        svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', stop); svg.addEventListener('pointercancel', stop);
     }
 
     _popRender() {

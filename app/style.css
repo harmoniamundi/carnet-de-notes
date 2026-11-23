@@ -641,7 +641,8 @@ body.cn-fake-fs .cn-tabs { padding-top: max(0px, env(safe-area-inset-top)); }
 .jam-annot-text > .annot-ink { position: absolute; left: 0; top: 0; z-index: 15; overflow: visible; pointer-events: none; transform-origin: 0 0; }
 .jam-annot-text.is-zoomed:not(.legacy-flow) > .annot-ink { transform: translateX(var(--ox, 0px)) scale(var(--z, 1)); }
 .jam-annot-text > .annot-ink.is-inking { z-index: 35; pointer-events: auto; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-.jam-annot-text > .annot-ink.is-inking.is-pen-only { touch-action: pan-x pan-y pinch-zoom; }   /* un stylet a servi : le doigt fait défiler la page */
+/* En dessin libre, la zone ne défile jamais d'elle-même sous le stylet (ni sous le doigt) : le défilement au doigt est fait par l'appli (carnet-ink.js). */
+.jam-annot-text.is-inking-page { touch-action: none; overscroll-behavior: none; }
 .jam-annot-text > .annot-ink.is-inking.is-fill { cursor: cell; }
 .jam-annot-text > .annot-ink.is-inking.is-eraser { cursor: none; }
 .annot-ink-ring { display: none; pointer-events: none; fill: rgba(255, 255, 255, .35); stroke: #0f172a; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
