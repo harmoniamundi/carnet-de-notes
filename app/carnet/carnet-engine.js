@@ -10,7 +10,7 @@
 // La logique qui se calcule sans écran est dans des modules testés : carnet-format.js (nettoyage, document), carnet-history.js, ui/*.js.
 // Chargé par index.html en dernier (après ui/annot-bar.js) ; l'instance globale s'appelle `app`.
 
-const CN_KEYS = { saved: 'carnetSaved', draft: 'carnetDraft', zoom: 'carnetZoom', magnet: 'carnetMagnet' };
+const CN_KEYS = { saved: 'carnetSaved', draft: 'carnetDraft', zoom: 'carnetZoom', magnet: 'carnetMagnet', reflow: 'carnetReflow' };
 const CN_HISTORY_LIMIT = 200;
 
 function cnStore(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
@@ -26,6 +26,7 @@ class CarnetApp {
         this._zonePage = 0;                     // indice de la page que la zone affiche : c'est elle que _annotCommit enregistre
         this.annotEdit = { page: false };       // mode édition (crayon à côté du titre de la page) ; hors édition, les blocs sont figés et la page se lit
         this.annotMagnet = cnStore(CN_KEYS.magnet) === '1'; // aimant entre blocs
+        this.annotReflow = cnStore(CN_KEYS.reflow) === '1'; // cadres de texte : tirer un bord change la largeur (ui/text-frame.js)
         this.annotZoom = { page: 1 };           // zoom de lecture, gardé d'une visite à l'autre
         try {
             const z = JSON.parse(cnStore(CN_KEYS.zoom) || '{}');
@@ -1934,6 +1935,12 @@ class CarnetApp {
             this._annotRefreshTools();
             return;
         }
+        if (act === 'reflow') {
+            this.annotReflow = !this.annotReflow;
+            try { localStorage.setItem(CN_KEYS.reflow, this.annotReflow ? '1' : '0'); } catch (e) {}
+            this._annotRefreshTools();
+            return;
+        }
         const ed = this._annotActive;
         const views = this._annotTargets();
         if (!ed || !views.length) return;
@@ -1960,9 +1967,10 @@ class CarnetApp {
             const mine = !!zone && zone === this._annotActive;
             strip.querySelectorAll('[data-annot-act]').forEach((b) => {
                 const a = b.dataset.annotAct;
-                if (a === 'magnet') {
-                    b.classList.toggle('is-on', !!this.annotMagnet);
-                    b.setAttribute('aria-pressed', this.annotMagnet ? 'true' : 'false');
+                if (a === 'magnet' || a === 'reflow') {
+                    const on = !!(a === 'magnet' ? this.annotMagnet : this.annotReflow);
+                    b.classList.toggle('is-on', on);
+                    b.setAttribute('aria-pressed', on ? 'true' : 'false');
                     return;
                 }
                 b.disabled = !mine || targets.length === 0;
@@ -2070,6 +2078,7 @@ class CarnetApp {
             onDeactivate: () => this._annotRefreshState(),
             onFocusBack: () => { try { ed.focus({ preventScroll: true }); } catch (e) {} },
             maxFrames: NOTE_MAX_FRAMES,
+            reflow: () => !!this.annotReflow,
             onGrab: () => { if (this._annotStaffTimer) this._annotCommit(ed); }
         };
     }
